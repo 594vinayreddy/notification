@@ -12,14 +12,14 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    // Exchange — must match wallet-service exactly
     public static final String EXCHANGE = "ewallet.exchange";
 
-    // Queues
-    public static final String WALLET_QUEUE       = "notification.transaction.queue";
-    public static final String NOTIFICATION_QUEUE = "notification.registered.queue";
+    // notification-service consumes transaction events (sent/received) from wallet-service
+    public static final String NOTIFICATION_TRANSACTION_QUEUE = "notification.transaction.queue";
+    // notification-service consumes registration events from auth-service
+    public static final String NOTIFICATION_REGISTERED_QUEUE  = "notification.registered.queue";
 
-    // Routing Keys — must match wallet-service exactly
+    // Routing keys — must match exactly what wallet-service and auth-service publish with
     public static final String ROUTING_KEY_MONEY_SENT      = "wallet.money.sent";
     public static final String ROUTING_KEY_MONEY_RECEIVED  = "wallet.money.received";
     public static final String ROUTING_KEY_USER_REGISTERED = "notification.registered";
@@ -29,40 +29,50 @@ public class RabbitMQConfig {
         return new DirectExchange(EXCHANGE);
     }
 
+    // --- Queues ---
+
+    // Receives wallet.money.sent and wallet.money.received events from wallet-service
     @Bean
-    public Queue walletQueue() {
-        return QueueBuilder.durable(WALLET_QUEUE).build();
+    public Queue notificationTransactionQueue() {
+        return QueueBuilder.durable(NOTIFICATION_TRANSACTION_QUEUE).build();
     }
 
+    // Receives notification.registered events from auth-service on user registration
     @Bean
-    public Queue notificationQueue() {
-        return QueueBuilder.durable(NOTIFICATION_QUEUE).build();
+    public Queue notificationRegisteredQueue() {
+        return QueueBuilder.durable(NOTIFICATION_REGISTERED_QUEUE).build();
     }
 
+    // --- Bindings ---
+
+    // wallet.money.sent → notification.transaction.queue
     @Bean
-    public Binding moneySentToWalletBinding(Queue walletQueue, DirectExchange ewalletExchange) {
-        return BindingBuilder.bind(walletQueue).to(ewalletExchange).with(ROUTING_KEY_MONEY_SENT);
+    public Binding moneySentBinding(Queue notificationTransactionQueue, DirectExchange ewalletExchange) {
+        return BindingBuilder
+                .bind(notificationTransactionQueue)
+                .to(ewalletExchange)
+                .with(ROUTING_KEY_MONEY_SENT);
     }
 
+    // wallet.money.received → notification.transaction.queue
     @Bean
-    public Binding moneyReceivedToWalletBinding(Queue walletQueue, DirectExchange ewalletExchange) {
-        return BindingBuilder.bind(walletQueue).to(ewalletExchange).with(ROUTING_KEY_MONEY_RECEIVED);
+    public Binding moneyReceivedBinding(Queue notificationTransactionQueue, DirectExchange ewalletExchange) {
+        return BindingBuilder
+                .bind(notificationTransactionQueue)
+                .to(ewalletExchange)
+                .with(ROUTING_KEY_MONEY_RECEIVED);
     }
 
+    // notification.registered → notification.registered.queue
     @Bean
-    public Binding moneySentToNotificationBinding(Queue notificationQueue, DirectExchange ewalletExchange) {
-        return BindingBuilder.bind(notificationQueue).to(ewalletExchange).with(ROUTING_KEY_MONEY_SENT);
+    public Binding userRegisteredBinding(Queue notificationRegisteredQueue, DirectExchange ewalletExchange) {
+        return BindingBuilder
+                .bind(notificationRegisteredQueue)
+                .to(ewalletExchange)
+                .with(ROUTING_KEY_USER_REGISTERED);
     }
 
-    @Bean
-    public Binding moneyReceivedToNotificationBinding(Queue notificationQueue, DirectExchange ewalletExchange) {
-        return BindingBuilder.bind(notificationQueue).to(ewalletExchange).with(ROUTING_KEY_MONEY_RECEIVED);
-    }
-
-    @Bean
-    public Binding userRegisteredToNotificationBinding(Queue notificationQueue, DirectExchange ewalletExchange) {
-        return BindingBuilder.bind(notificationQueue).to(ewalletExchange).with(ROUTING_KEY_USER_REGISTERED);
-    }
+    // --- Messaging Infrastructure ---
 
     @Bean
     public MessageConverter jsonMessageConverter() {
@@ -76,6 +86,7 @@ public class RabbitMQConfig {
         return template;
     }
 
+    // Needed to consume from both notification queues
     @Bean
     public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
             ConnectionFactory connectionFactory) {
